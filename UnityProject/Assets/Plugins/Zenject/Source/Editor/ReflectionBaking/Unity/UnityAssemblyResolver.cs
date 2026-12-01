@@ -22,12 +22,12 @@ namespace Zenject.ReflectionBaking
 
             for (int i = 0; i < assemblies.Length; i++)
             {
-#if NET_4_6
+                // Local patch: the guard was under #if NET_4_6, which Unity 6 (.NET Standard 2.1) never defines, so any
+                // dynamic assembly in the domain threw on Location and no assembly was baked.
                 if (assemblies[i].IsDynamic)
                 {
                     continue;
                 }
-#endif
 
                 _appDomainAssemblyLocations[assemblies[i].FullName] = assemblies[i].Location;
 

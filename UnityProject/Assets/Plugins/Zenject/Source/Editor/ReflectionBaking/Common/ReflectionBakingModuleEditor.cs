@@ -82,7 +82,9 @@ namespace Zenject.ReflectionBaking
                     continue;
                 } 
                 
-                if (actualType.HasAttribute<CompilerGeneratedAttribute>())
+                // Local patch: also skip types NESTED in compiler-generated ones (the Debug-config async state machine
+                // inside a generic display class got a __zenCreate IL2CPP rejected); names starting '<' are compiler-made.
+                if (actualType.HasAttribute<CompilerGeneratedAttribute>() || _IsInsideCompilerGenerated(typeDef))
                     continue;
 
                 if (TryEditType(typeDef, actualType))
@@ -92,6 +94,19 @@ namespace Zenject.ReflectionBaking
             }
 
             return numTypesEditted;
+        }
+
+        static bool _IsInsideCompilerGenerated(TypeDefinition typeDef)
+        {
+            for (var T = typeDef; T != null; T = T.DeclaringType)
+            {
+                if (T.Name.StartsWith("<"))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         Regex CreateRegex(string regexStr)
@@ -143,6 +158,8 @@ namespace Zenject.ReflectionBaking
                 return false;
             }
 
+            var methodCountBefore = typeDef.Methods.Count;
+
             try
             {
                 var typeInfo = ReflectionTypeAnalyzer.GetReflectionInfo(actualType);
@@ -159,8 +176,16 @@ namespace Zenject.ReflectionBaking
             }
             catch (Exception e)
             {
-                Log.ErrorException("Error when modifying type '{0}'".Fmt(actualType), e);
-                throw;
+                // Local patch: one type the weaver cannot express (a bool [Inject] id, an open generic it cannot import)
+                // falls back to reflection with the coverage warning instead of leaving its whole assembly unbaked.
+                // The half-built methods are removed first: an empty body crashes Cecil when the module is written.
+                while (typeDef.Methods.Count > methodCountBefore)
+                {
+                    typeDef.Methods.RemoveAt(typeDef.Methods.Count - 1);
+                }
+
+                Log.Warn("Reflection baking skipped type '{0}': {1}".Fmt(actualType, e.Message));
+                return false;
             }
 
             return true;
